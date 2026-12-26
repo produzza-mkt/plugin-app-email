@@ -6,7 +6,7 @@ import { applyPendingToMessages, getKnownThreadUnread, subscribePendingOverlay }
 import type { ThreadUnreadTarget } from "@mailflare/plugin-sdk/host/lib/messages/field-store";
 import { registerMessageRefresh } from "@mailflare/plugin-sdk/host/hooks/message-refresh";
 import { getRestoredRowsForList, rememberRemovedRow, updateRemovedRows, type RestoredRow } from "@mailflare/plugin-sdk/host/lib/messages/membership-store";
-import { getListMembershipKey, messageMatchesFolder, type MessageMembershipFields } from "@mailflare/plugin-sdk/host/lib/messages/list-membership";
+import { getListMembershipKey, messageMatchesFolder, type ListFolder, type MessageMembershipFields } from "@mailflare/plugin-sdk/host/lib/messages/list-membership";
 import {
 	clearMessageCountsCache,
 	clearMessageListCache,
@@ -186,7 +186,7 @@ function targetMembership(
 function getRemovedMessageIds(
 	detail: MessagesChangedDetail,
 	messages: Message[],
-	folder: MessageFolder,
+	folder: ListFolder,
 	folderId: string | null | undefined,
 	now: number,
 ): Set<string> {
@@ -339,7 +339,7 @@ export function useMessages(
 		function patchRemovedState(event: Event) {
 			const detail = (event as CustomEvent<MessagesChangedDetail>).detail;
 			if (detail?.kind !== "removed" || !detail.messageIds?.length) return;
-			const ids = getRemovedMessageIds(detail, listRef.current.messages, folder, folderId, Date.now());
+			const ids = getRemovedMessageIds(detail, listRef.current.messages, filters?.labelId ? "label" : folder, folderId, Date.now());
 			if (ids.size === 0) {
 				// The optimistic prune already removed the row; the committed state
 				// still has to update its tombstone for an exact rollback.

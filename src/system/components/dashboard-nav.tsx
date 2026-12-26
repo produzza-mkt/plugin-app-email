@@ -2,6 +2,8 @@
 
 import type { FormEvent } from "react";
 import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
+import { FolderTree } from "@mailflare/plugin-sdk/host/components/folder-tree";
+import { buildFolderTree, folderTreeHas } from "@mailflare/plugin-sdk/host/lib/folders/tree";
 import { folderColorKeys } from "@mailflare/plugin-sdk/host/lib/folders/color-keys";
 import type { TranslationKey } from "@mailflare/plugin-sdk/host/lib/i18n/types";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -84,6 +86,7 @@ const links = [
 const MORE_LINK_HREFS = ["/drafts", "/archived", "/spam", "/trash", "/subscriptions"];
 const MAX_VISIBLE_FOLDERS = 3;
 const MORE_OPEN_KEY = "mailflare:nav:more-open";
+const LABELS_OPEN_KEY = "mailflare:nav:labels-open";
 const FOLDERS_OPEN_KEY = "mailflare:nav:folders-open";
 
 const subscribeNothing = () => () => {};
@@ -199,7 +202,10 @@ export function DashboardNav({ className }: { className?: string }) {
   const moreLinks = linksWithCounts.filter((link) => MORE_LINK_HREFS.includes(link.href!));
   // The icon rail has no room for text toggles. When collapsed, the page you are on stays listed on its own.
   const showAllMoreLinks = minimal || moreOpen;
-  const foldersOverflow = !minimal && folders.length > MAX_VISIBLE_FOLDERS;
+  const activeLabel = pathname.match(/^\/labels\/([^/]+)/)?.[1];
+  // The icon rail has no room for a tree; there each label stays on its own.
+  const folderTree = minimal ? folders.map((folder) => ({ id: folder.id, name: folder.name, path: folder.name, folder, children: [] })) : buildFolderTree(folders);
+  const foldersOverflow = !minimal && folderTree.length > MAX_VISIBLE_FOLDERS;
 
   useEffect(() => {
     if (!selectedMailbox?.id) return;
@@ -370,30 +376,35 @@ export function DashboardNav({ className }: { className?: string }) {
           visibleIds: (ordered) => {
             if (!foldersOverflow || foldersOpen) return ordered;
             const first = ordered.slice(0, MAX_VISIBLE_FOLDERS);
-            const active = ordered.slice(MAX_VISIBLE_FOLDERS).find((id) => isActiveHref(`/labels/${id}`));
+            const active = ordered.slice(MAX_VISIBLE_FOLDERS).find((id) => activeLabel && folderTree.some((node) => node.id === id && folderTreeHas(node, activeLabel)));
             return active ? [...first, active] : first;
           },
-          items: folders.map((folder) => ({
-            id: folder.id,
-            node: (
-              <NavItem
+          items: folderTree.map((node) => ({
+            id: node.id,
+            node: <FolderTree
+              nodes={[node]}
+              storageKey={LABELS_OPEN_KEY}
+              counts={counts.customFolders}
+              activeId={activeLabel}
+              parentClassName="gap-4 pl-7 text-[13.6px] max-md:text-base"
+              renderFolder={(folder, label, count) => <NavItem
                 wrap
                 boldActive={false}
                 onEdit={() => openFolderDialog(folder)}
                 editLabel={t("navigation.editFolder")}
                 link={{
                   href: `/labels/${folder.id}`,
-                  label: folder.name,
+                  label,
                   icon: Tag,
                   preloadMessages: true,
                   iconColor: folder.color,
-                  count: counts.customFolders[folder.id]?.unread,
+                  count,
                   onMessageDrop: (messageIds: string[]) => {
                     void Promise.all(messageIds.map((messageId) => setConversationLabel(messageId, folder.id, true))).catch(() => {});
                   },
                 }}
-              />
-            ),
+              />}
+            />,
           })),
         }]}
       />}

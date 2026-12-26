@@ -9,7 +9,7 @@ import { messages } from "@mailflare/plugin-sdk/host/db/schema";
 import { getCurrentUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
 import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
 import { categoryScopeCondition } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
-import { hasLabelId } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
+import { labelViewCondition } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
 import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@mailflare/plugin-sdk/host/lib/mailboxes/access";
 import { scopeUnifiedMailboxes } from "@mailflare/plugin-sdk/host/lib/plugins/host";
 import type { MessageFolder } from "@mailflare/plugin-sdk/host/hooks/types";
@@ -55,7 +55,10 @@ async function getHandler(request: Request) {
 
 	conditions.push(draftsVisibleTo(user.id));
 
-	if (folder === "inbox") {
+	if (labelId) {
+		// Same rule as the list: a label shows its mail wherever it is filed.
+		conditions.push(labelViewCondition(labelId));
+	} else if (folder === "inbox") {
 		conditions.push(eq(messages.direction, "inbound"));
 		conditions.push(eq(messages.status, "received"));
 		if (!folderId) {
@@ -86,7 +89,6 @@ async function getHandler(request: Request) {
 		conditions.push(eq(messages.status, folder));
 	}
 	if (folderId) conditions.push(eq(messages.folderId, folderId));
-	if (labelId) conditions.push(hasLabelId(labelId));
 
 	const { rows, hasNewer, hasOlder } = await loadNavigationRows(db, conditions, around, windowSize);
 

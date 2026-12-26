@@ -20,7 +20,7 @@ import { getMessageListColumns, loadConversationPage } from "./utils";
 import type { ListMessage } from "./types";
 import { decorateMessageList } from "@mailflare/plugin-sdk/host/lib/plugins/host";
 import { summarizeNotesForRows } from "@mailflare/plugin-sdk/host/lib/notes/service";
-import { hasLabelId } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
+import { LABEL_HIDDEN_STATUSES, labelViewCondition } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
 import { labelsForRows } from "@mailflare/plugin-sdk/host/lib/labels/service";
 import { isMissingTableError } from "@mailflare/plugin-sdk/host/lib/database-errors";
 import { parseLimit, parseOffset } from "@mailflare/plugin-sdk/host/lib/api/query-params";
@@ -88,7 +88,7 @@ async function getHandler(request: Request) {
 		conditions.push(eq(messages.folderId, folderId));
 	}
 	if (labelId) {
-		conditions.push(hasLabelId(labelId));
+		conditions.push(labelViewCondition(labelId));
 	}
 	if (status) {
 		conditions.push(eq(messages.status, status));
@@ -120,15 +120,17 @@ async function getHandler(request: Request) {
 	if (read === "read") {
 		conditions.push(eq(messages.read, true));
 		// A conversation with anything unread is listed as unread only, never in both.
-		if (groupByThread && status === "received" && !folderId) {
+		if (groupByThread && (labelId || (status === "received" && !folderId))) {
 			const other = aliasedTable(messages, "unread_member");
 			conditions.push(notExists(db.select({ id: other.id }).from(other).where(and(
 				eq(other.threadId, messages.threadId),
 				eq(other.mailboxId, messages.mailboxId),
 				eq(other.read, false),
-				eq(other.status, "received"),
-				isNull(other.folderId),
-				or(isNull(other.snoozedUntil), lte(other.snoozedUntil, new Date())),
+				...(labelId ? [notInArray(other.status, LABEL_HIDDEN_STATUSES)] : [
+					eq(other.status, "received"),
+					isNull(other.folderId),
+					or(isNull(other.snoozedUntil), lte(other.snoozedUntil, new Date())),
+				]),
 			))));
 		}
 	}

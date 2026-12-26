@@ -30,8 +30,7 @@ export function createEmptyFolderCounts(): MessageCounts["folders"] {
 
 export function buildMessageCounts(rows: MessageCountRow[]): MessageCounts {
 	const folders = createEmptyFolderCounts();
-	const customFolders: MessageCounts["customFolders"] = {};
-	const mailboxMap = new Map<string, { mailboxId: string; total: number; unread: number; inbox: number }>();
+	const mailboxMap = new Map<string, { mailboxId: string; total: number; unread: number; inbox: number; inboxUnread: number }>();
 
 	for (const row of rows) {
 		const weight = row.total ?? 1;
@@ -46,13 +45,6 @@ export function buildMessageCounts(rows: MessageCountRow[]): MessageCounts {
 			if (unread) folders[folder].unread += weight;
 		}
 
-		if (row.folderId) {
-			const folderCount = customFolders[row.folderId] ?? { total: 0, unread: 0 };
-			folderCount.total += weight;
-			if (unread) folderCount.unread += weight;
-			customFolders[row.folderId] = folderCount;
-		}
-
 		if (!row.mailboxId) continue;
 
 		const mailboxCount = mailboxMap.get(row.mailboxId) ?? {
@@ -60,16 +52,20 @@ export function buildMessageCounts(rows: MessageCountRow[]): MessageCounts {
 			total: 0,
 			unread: 0,
 			inbox: 0,
+			inboxUnread: 0,
 		};
 		mailboxCount.total += weight;
 		if (unread) mailboxCount.unread += weight;
-		if (folder === "inbox") mailboxCount.inbox += weight;
+		if (folder === "inbox") {
+			mailboxCount.inbox += weight;
+			if (unread) mailboxCount.inboxUnread += weight;
+		}
 		mailboxMap.set(row.mailboxId, mailboxCount);
 	}
 
 	return {
 		folders,
-		customFolders,
+		customFolders: {},
 		mailboxes: Array.from(mailboxMap.values()),
 	};
 }
@@ -91,7 +87,9 @@ export function applyPromotionCounts(
 		counts.folders.inbox.total -= weight;
 		if (!row.read) counts.folders.inbox.unread -= weight;
 		const mailbox = counts.mailboxes.find((entry) => entry.mailboxId === row.mailboxId);
-		if (mailbox) mailbox.inbox -= weight;
+		if (!mailbox) continue;
+		mailbox.inbox -= weight;
+		if (!row.read) mailbox.inboxUnread -= weight;
 	}
 }
 
