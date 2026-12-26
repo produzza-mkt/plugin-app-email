@@ -121,7 +121,7 @@ export const conversationTools: ToolEntry[] = [
 	},
 	{
 		name: "set_conversation_label",
-		description: "Apply or remove a label on the conversation containing an email. The mail stays where it is. labelId comes from list_labels.",
+		description: "Apply or remove a label on the conversation containing an email. Labelling does not move the mail; removing the label of the folder it was moved to over IMAP puts it back in the inbox. labelId comes from list_labels.",
 		inputSchema: message.extend({ labelId: z.string(), applied: z.boolean() }),
 		assistant: false,
 		mcp: { scope: "mcp:organize", mailbox: true, idempotent: true, ...hints(false) },

@@ -34,7 +34,7 @@ async function getHandler(request: Request, context: RouteContext) {
 	}
 }
 
-/** Applies or removes a label. The same floor as starring: more than read-only. Nothing moves. */
+/** Applies or removes a label. The same floor as starring: more than read-only. Removing the label a message was filed under over IMAP puts it back in the inbox. */
 async function putHandler(request: Request, context: RouteContext) {
 	const loaded = await load(request, (await context.params).messageId);
 	if ("error" in loaded) return loaded.error;

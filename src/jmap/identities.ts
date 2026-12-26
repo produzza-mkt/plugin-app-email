@@ -5,6 +5,8 @@ import { sendEmail } from "@mailflare/plugin-sdk/host/lib/email/send";
 import { SuppressedRecipientError, suppressedSubmissionError } from "@mailflare/plugin-sdk/host/lib/deliverability/suppression-utils";
 import { loadMessageAttachmentRefs } from "@mailflare/plugin-sdk/host/lib/email/attachments";
 import { deleteMessageWithObjects } from "@mailflare/plugin-sdk/host/lib/email/message-cleanup";
+import { createOutboundFailure } from "@mailflare/plugin-sdk/host/lib/email/outbound-failure";
+import { claimMessageActionUndoToken, releaseMessageActionUndoClaim } from "@mailflare/plugin-sdk/host/lib/messages/actions/claims";
 import { decodeIdentityId, identityId } from "./ids";
 import { listJmapMailboxes, listSendableAddresses } from "./access";
 import { getEmailState } from "./state";
@@ -55,6 +57,15 @@ export const identitySet: JmapMethodHandler = async (ctx, args) => ({
 	notDestroyed: Object.fromEntries(((args.destroy ?? []) as string[]).map((id) => [id, { type: "forbidden" }])),
 });
 
+/** How long a draft stays claimed by the submission sending it; past that, a crash mid-send no longer locks it. */
+const SUBMISSION_CLAIM_MS = 15 * 60 * 1000;
+
+/** The provider timed out or broke off: the message may be out, so the draft is not offered for sending again yet. */
+function mayHaveBeenSent(error: unknown): boolean {
+	const failure = createOutboundFailure(error, true);
+	return failure.kind === "temporary" && !failure.retrySafe;
+}
+
 /**
  * EmailSubmission/set: send a draft. Mailflare's send writes a fresh Sent row,
  * so the draft is removed afterwards and the submission id is the sent
@@ -93,6 +104,12 @@ export const emailSubmissionSet: JmapMethodHandler = async (ctx, args) => {
 		const [agentDraft] = await ctx.db.select({ draftId: agentDraftMetadata.draftId }).from(agentDraftMetadata).where(eq(agentDraftMetadata.draftId, draft.id)).limit(1);
 		if (agentDraft) {
 			notCreated[creationId] = { type: "forbidden", description: "Review and confirm this AI draft in Mailflare before sending" };
+			continue;
+		}
+		// Two submissions of the same draft at once would both read it above; only the one that takes the claim sends.
+		const claim = { nonce: `jmap-submission:${draft.id}`, userId: ctx.auth.userId };
+		if (await claimMessageActionUndoToken(ctx.env, { ...claim, expiresAt: new Date(Date.now() + SUBMISSION_CLAIM_MS) }) === "duplicate") {
+			notCreated[creationId] = { type: "forbidden", description: "This draft is already being sent" };
 			continue;
 		}
 		try {
@@ -136,6 +153,9 @@ export const emailSubmissionSet: JmapMethodHandler = async (ctx, args) => {
 				mdnBlobIds: [],
 			};
 		} catch (error) {
+			if (!mayHaveBeenSent(error)) {
+				await releaseMessageActionUndoClaim(ctx.env, claim).catch((releaseError) => console.error(`Failed to release the claim on draft ${draft.id}`, releaseError));
+			}
 			if (error instanceof SuppressedRecipientError) {
 				notCreated[creationId] = suppressedSubmissionError(error, [draft.toAddr, draft.ccAddr, draft.bccAddr]);
 				continue;
