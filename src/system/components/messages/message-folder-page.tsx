@@ -26,6 +26,7 @@ import type { Message } from "@mailflare/plugin-sdk/host/hooks/types";
 import { setMessageDragData } from "@mailflare/plugin-sdk/host/lib/messages/drag-utils";
 import { BulkMessageToolbar } from "./bulk-message-toolbar";
 import { MessageListRefreshButton } from "./message-list-refresh-button";
+import { emptyMailboxes, getEmptyFolderTargets } from "./empty-folder-utils";
 import { useMessageListState } from "./message-list-state";
 import { MessageListPages } from "./message-list-pages";
 import { MessageListSkeleton } from "./message-list-skeleton";
@@ -801,11 +802,12 @@ export function MessageFolderPage({
 
 	const permanentDeleteFolder = !config.folderId && supportsPermanentDelete(config.folder) ? config.folder : null;
 	async function emptyFolder() {
-		if (!permanentDeleteFolder || !selectedMailbox?.id) return;
+		if (!permanentDeleteFolder) return;
 		if (!await confirmDestructive(getEmptyFolderConfirmText(permanentDeleteFolder, titleTotal, t))) return;
 		setEmptyingFolder(true);
 		try {
-			await emptyMessageFolder(selectedMailbox.id, permanentDeleteFolder);
+			const targets = getEmptyFolderTargets(selectedMailbox?.id, counts.mailboxes, accessibleMailboxes);
+			await emptyMailboxes(targets, (mailboxId) => emptyMessageFolder(mailboxId, permanentDeleteFolder));
 			setOffset(0);
 		} catch (error) {
 			console.error(error);
@@ -1055,7 +1057,7 @@ export function MessageFolderPage({
 										variant="round"
 										size="round"
 										aria-label={getEmptyFolderLabel(permanentDeleteFolder, t)}
-										disabled={emptyingFolder || isLoading || total === 0}
+										disabled={emptyingFolder || isLoading || total === 0 || (!selectedMailbox && countsLoading)}
 										onClick={() => void emptyFolder()}
 										className={clsx("gap-1.5 font-medium text-red-600 hover:text-red-700", !compact && "md:w-auto md:px-3")}
 									>
